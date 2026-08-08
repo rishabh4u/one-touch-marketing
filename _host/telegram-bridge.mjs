@@ -380,11 +380,25 @@ async function onMessage(cfg, msg) {
     text: 'In the ideas inbox. The conductor picks it up on its next planning run.' });
 }
 
+// A bot receives updates from anyone who finds it, so chat_id is an
+// authorization check on the way in, not just an address on the way out.
+// Everything else is dropped before it can instruct an agent, decide a card,
+// or reach the ideas inbox.
+function fromOwner(cfg, u) {
+  const chat = u.message?.chat?.id ?? u.callback_query?.message?.chat?.id;
+  return chat !== undefined && String(chat) === String(cfg.chat_id);
+}
+
 async function poll(cfg) {
   const res = await tg('getUpdates', { offset: state.offset + 1, timeout: ONCE ? 0 : 25,
     allowed_updates: ['message', 'callback_query'] });
   for (const u of res.result ?? []) {
+    // offset advances first: a foreign update is consumed, never re-polled
     state.offset = u.update_id; saveSeen();
+    if (!fromOwner(cfg, u)) {
+      console.warn(`[bridge] ignored update from unauthorized chat`);
+      continue;
+    }
     try {
       if (u.callback_query) await onCallback(cfg, u.callback_query);
       else if (u.message)   await onMessage(cfg, u.message);

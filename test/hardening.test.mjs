@@ -72,6 +72,26 @@ test('the compositor renders visible text with NO system font (embedded Inter)',
   assert.ok(yes - no > 2000, `headline added only ${yes - no} lit pixels; font likely did not render`);
 });
 
+test('the bridge authorizes inbound updates by chat_id before dispatching them', () => {
+  const src = readFileSync(join(ROOT, '_host', 'telegram-bridge.mjs'), 'utf8');
+  const poll = src.match(/async function poll\([\s\S]*?\n}/)?.[0];
+  assert.ok(poll, 'poll() not found');
+
+  const guard    = poll.indexOf('fromOwner');
+  const dispatch = Math.min(
+    ...['onCallback', 'onMessage'].map(f => {
+      const i = poll.indexOf(f);
+      assert.ok(i !== -1, `poll() no longer dispatches to ${f}`);
+      return i;
+    }));
+  assert.ok(guard !== -1, 'poll() dispatches updates with no sender check');
+  assert.ok(guard < dispatch, 'the sender check must run before any dispatch');
+
+  // the check compares against the configured chat, not merely its presence
+  assert.match(readFileSync(join(ROOT, '_host', 'telegram-bridge.mjs'), 'utf8'),
+    /function fromOwner[\s\S]*?cfg\.chat_id/, 'fromOwner must compare against cfg.chat_id');
+});
+
 // count near-white pixels (headline is white on black) from raw pixel data, in-process
 async function renderInk(png) {
   const data = await sharp(png).greyscale().raw().toBuffer();
